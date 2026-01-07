@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Flexxer Store</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        :root {
+            --gold-primary: #D4AF37;
+            --gold-light: #F4E285;
+            --gold-dark: #AA8C2C;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #000;
+            color: #d4d4d8;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3, .font-serif {
+            font-family: 'Playfair Display', serif;
+        }
+
+        /* Animations */
+        @keyframes shine {
+            0% { background-position: 200% center; }
+            100% { background-position: -200% center; }
+        }
+        
+        .gold-text-shimmer {
+            background: linear-gradient(
+                to right,
+                #bf953f 20%,
+                #fcf6ba 40%,
+                #b38728 60%,
+                #fbf5b7 80%
+            );
+            background-size: 200% auto;
+            color: #000;
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: shine 4s linear infinite;
+        }
+
+        @keyframes fade-in-up {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .animate-card {
+            animation: fade-in-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .animate-fade-in {
+            animation: fadeIn 1s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .glass-panel {
+            background: rgba(10, 10, 10, 0.7);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(245, 158, 11, 0.1);
+        }
+
+        .graph-bar {
+            transition: height 1s ease-out;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #27272a; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #d97706; 
+        }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="selection:bg-amber-500/30 selection:text-white">
+
+    <!-- App Container -->
+    <div id="app"></div>
+
+    <!-- Application Script -->
+    <script>
+        // --- Data & State Management (LocalStorage) ---
+        const DB_KEY = 'flexxer_store_db';
+        const STATS_KEY = 'flexxer_store_stats';
+        const SETTINGS_KEY = 'flexxer_store_settings';
+
+        // Initialize Local Storage if empty
+        if (!localStorage.getItem(DB_KEY)) localStorage.setItem(DB_KEY, JSON.stringify([]));
+        if (!localStorage.getItem(STATS_KEY)) localStorage.setItem(STATS_KEY, JSON.stringify({ visits: 0 }));
+        if (!localStorage.getItem(SETTINGS_KEY)) localStorage.setItem(SETTINGS_KEY, JSON.stringify({ premiumUrl: '' }));
+
+        // Database Helpers
+        const api = {
+            getFiles: () => JSON.parse(localStorage.getItem(DB_KEY) || '[]'),
+            addFile: (file) => {
+                const files = api.getFiles();
+                files.unshift({ ...file, id: Date.now().toString(), createdAt: new Date().toISOString(), downloads: 0 });
+                localStorage.setItem(DB_KEY, JSON.stringify(files));
+                return true;
+            },
+            deleteFile: (id) => {
+                const files = api.getFiles().filter(f => f.id !== id);
+                localStorage.setItem(DB_KEY, JSON.stringify(files));
+            },
+            incrementDownload: (id) => {
+                const files = api.getFiles();
+                const file = files.find(f => f.id === id);
+                if (file) {
+                    file.downloads = (file.downloads || 0) + 1;
+                    localStorage.setItem(DB_KEY, JSON.stringify(files));
+                }
+            },
+            getStats: () => JSON.parse(localStorage.getItem(STATS_KEY)),
+            incrementVisit: () => {
+                const stats = api.getStats();
+                stats.visits = (stats.visits || 0) + 1;
+                localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+                return stats.visits;
+            },
+            getSettings: () => JSON.parse(localStorage.getItem(SETTINGS_KEY)),
+            saveSettings: (settings) => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+        };
+
+        // --- App State ---
+        const state = {
+            view: 'overlay', // 'overlay', 'home', 'login', 'admin'
+            isAdmin: localStorage.getItem('flexxer_admin') === 'true',
+            loading: false,
+            activeTab: 'all',
+            searchQuery: '',
+            viewMode: 'grid',
+            isMuted: false,
+            files: [],
+            premiumUrl: '',
+            totalVisits: 0
+        };
+
+        // --- Configuration ---
+        const CATEGORIES = [
+            { id: 'all', label: 'Collection', icon: 'grid' },
+            { id: 'config', label: 'Configs', icon: 'settings' },
+            { id: 'panel', label: 'Panels', icon: 'layers' },
+            { id: 'sensi', label: 'Sensitivity', icon: 'crosshair' },
+            { id: 'modmenu', label: 'Mod Menus', icon: 'menu' },
+        ];
+
+        const SOUNDS = {
+            click: 'https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3', 
+            tab: 'https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3',   
+            enter: 'https://assets.mixkit.co/active_storage/sfx/1114/1114-preview.mp3',
+            success: 'https://assets.mixkit.co/active_storage/sfx/1114/1114-preview.mp3' 
+        };
+
+        // --- Helpers ---
+        function playSound(type) {
+            if (state.isMuted) return;
+            const audio = new Audio(SOUNDS[type]);
+            audio.volume = type === 'tab' ? 0.2 : 0.4;
+            audio.play().catch(e => console.log("Audio suppressed"));
+        }
+
+        const isNew = (dateString) => {
+            if (!dateString) return false;
+            const date = new Date(dateString);
+            const diffHours = Math.abs(new Date() - date) / 36e5;
+            return diffHours < 48;
+        };
+
+        // Image compressor
+        const processImage = (file) => {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const MAX_WIDTH = 400;
+                        const scaleSize = MAX_WIDTH / img.width;
+                        if (scaleSize < 1) {
+                            canvas.width = MAX_WIDTH;
+                            canvas.height = img.height * scaleSize;
+                        } else {
+                            canvas.width = img.width;
+                            canvas.height = img.height;
+                        }
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.7));
+                    };
+                    img.onerror = reject;
+                };
+                reader.onerror = reject;
+            });
+        };
+
+        // --- Core Logic ---
+
+        function refreshData() {
+            state.files = api.getFiles();
+            state.premiumUrl = api.getSettings().premiumUrl;
+            state.totalVisits = api.getStats().visits;
+        }
+
+        function init() {
+            // Track visit once per session
+            if (!sessionStorage.getItem('session_visited')) {
+                api.incrementVisit();
+                sessionStorage.setItem('session_visited', 'true');
+            }
+            refreshData();
+            render();
+        }
+
+        // --- Render Functions ---
+
+        function render() {
+            const appDiv = document.getElementById('app');
+            appDiv.innerHTML = ''; // Clear
+
+            if (state.view === 'overlay') {
+                appDiv.innerHTML = renderOverlay();
+            } else {
+                appDiv.innerHTML = `
+                    <div class="min-h-screen bg-black text-zinc-300 font-sans animate-fade-in flex flex-col">
+                        ${renderNavbar()}
+                        <main class="flex-grow">
+                            ${state.loading ? renderLoading() : renderCurrentView()}
+                        </main>
+                        ${renderFooter()}
+                    </div>
+                `;
+            }
+            
+            // Re-initialize icons
+            lucide.createIcons();
+            attachEventListeners();
+        }
+
+        function renderOverlay() {
+            return `
+                <div id="overlay" class="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center overflow-hidden">
+                    <div class="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-zinc-900 via-black to-black"></div>
+                    <div class="absolute inset-0 opacity-10" style="background-image: url('https://www.transparenttextures.com/patterns/cubes.png');"></div>
+                    
+                    <div class="relative z-10 text-center p-12 border border-amber-500/20 bg-black/40 backdrop-blur-sm rounded-sm animate-card">
+                        <div class="mb-8 flex justify-center">
+                            <div class="relative">
+                                <div class="absolute -inset-4 bg-amber-500/20 rounded-full blur-xl animate-pulse"></div>
+                                <i data-lucide="diamond" class="h-16 w-16 text-amber-400 relative z-10" stroke-width="1"></i>
+                            </div>
+                        </div>
+
+                        <h1 class="text-5xl md:text-7xl font-serif text-white mb-4 tracking-wide">
+                            THE <span class="gold-text-shimmer italic">FLEXXER</span>
+                        </h1>
+                        
+                        <div class="h-px w-24 mx-auto bg-gradient-to-r from-transparent via-amber-500 to-transparent mb-8"></div>
+
+                        <p class="text-amber-100/60 text-sm md:text-base tracking-[0.3em] uppercase mb-12 font-light">
+                            Exclusive Digital Boutique
+                        </p>
+
+                        <button id="enter-btn" class="group relative inline-flex items-center justify-center px-10 py-3 text-sm font-medium tracking-widest text-black transition-all duration-300 bg-amber-500 hover:bg-amber-400 overflow-hidden">
+                            <span class="relative flex items-center gap-3 font-serif italic font-bold">
+                                ENTER <i data-lucide="arrow-right" class="h-4 w-4 group-hover:translate-x-1 transition-transform"></i>
+                            </span>
+                            <div class="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/40 to-transparent skew-x-12"></div>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderNavbar() {
+            return `
+                <nav class="glass-panel sticky top-0 z-50 transition-all duration-300">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                        <div class="flex items-center justify-between h-20">
+                            <div class="flex items-center gap-6">
+                                <a href="${state.premiumUrl || '#'}" id="premium-link" class="flex items-center gap-2 px-4 py-1.5 border border-amber-500/30 rounded-sm text-amber-400 hover:text-amber-200 hover:border-amber-400 hover:bg-amber-950/30 transition-all duration-300 group">
+                                    <i data-lucide="crown" class="h-3 w-3 group-hover:animate-pulse"></i>
+                                    <span class="text-xs tracking-widest uppercase font-serif">VIP Access</span>
+                                </a>
+                                <div id="nav-home" class="flex items-center cursor-pointer group">
+                                    <span class="text-2xl font-serif font-bold text-white tracking-tight group-hover:text-amber-400 transition-colors duration-300">
+                                        FLEXXER<span class="text-amber-500">.</span>
+                                    </span>
+                                </div>
+                            </div>
+                            
+                            <div class="flex items-center gap-6">
+                                <button id="mute-toggle" class="text-zinc-500 hover:text-amber-400 transition-colors">
+                                    <i data-lucide="${state.isMuted ? 'volume-x' : 'volume-2'}" class="h-4 w-4"></i>
+                                </button>
+
+                                ${state.isAdmin ? `
+                                    <button id="nav-dashboard" class="text-xs uppercase tracking-widest font-medium transition-colors ${state.view === 'admin' ? 'text-amber-400 border-b border-amber-400' : 'text-zinc-400 hover:text-white'}">Dashboard</button>
+                                    <button id="nav-logout" class="text-zinc-400 hover:text-red-400 transition-colors"><i data-lucide="log-out" class="h-4 w-4"></i></button>
+                                ` : `
+                                    <button id="nav-login" class="text-zinc-500 hover:text-amber-400 transition-colors"><i data-lucide="lock" class="h-4 w-4"></i></button>
+                                `}
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            `;
+        }
+
+        function renderCurrentView() {
+            if (state.view === 'login') return renderLogin();
+            if (state.view === 'admin') return renderAdmin();
+            return renderHome();
+        }
+
+        function renderLogin() {
+            return `
+                <div class="flex items-center justify-center min-h-[calc(100vh-80px)] px-4">
+                    <div class="w-full max-w-md bg-zinc-950 border border-zinc-900 p-12 shadow-2xl relative animate-card">
+                        <div class="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent"></div>
+                        <div class="text-center mb-10">
+                            <div class="flex justify-center mb-4"><i data-lucide="shield-check" class="h-8 w-8 text-amber-500"></i></div>
+                            <h2 class="text-2xl font-serif text-white mb-2">Concierge Access</h2>
+                            <p class="text-xs uppercase tracking-widest text-zinc-600">Authorized Personnel Only</p>
+                        </div>
+                        <form id="login-form" class="space-y-6">
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Identity</label>
+                                <input type="text" id="username" class="w-full bg-black border border-zinc-800 text-white px-4 py-3 focus:border-amber-500/50 focus:outline-none transition-colors">
+                            </div>
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Passcode</label>
+                                <input type="password" id="password" class="w-full bg-black border border-zinc-800 text-white px-4 py-3 focus:border-amber-500/50 focus:outline-none transition-colors">
+                            </div>
+                            <button type="submit" class="w-full bg-amber-600 hover:bg-amber-500 text-black py-4 font-bold uppercase tracking-widest text-xs transition-colors">Authenticate</button>
+                            <button type="button" id="back-home" class="w-full text-zinc-600 hover:text-white py-2 text-xs uppercase tracking-widest">Return to Boutique</button>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderHome() {
+            const filtered = state.files.filter(file => {
+                const matchesCat = state.activeTab === 'all' || file.category === state.activeTab;
+                const matchesSearch = file.name.toLowerCase().includes(state.searchQuery.toLowerCase());
+                return matchesCat && matchesSearch;
+            });
+
+            return `
+                <div class="max-w-7xl mx-auto px-4 py-12 sm:px-6 lg:px-8">
+                    <div class="text-center mb-16 relative">
+                        <h1 class="text-5xl md:text-8xl font-serif text-white mb-6 tracking-tight">
+                            THE <span class="gold-text-shimmer italic">FLEXXER</span>
+                        </h1>
+                        <p class="text-amber-500/60 uppercase tracking-[0.4em] text-xs md:text-sm font-light">Premium Digital Configurations</p>
+                        
+                        <div class="max-w-md mx-auto mt-12 relative group">
+                            <div class="absolute -inset-1 bg-gradient-to-r from-amber-900/0 via-amber-500/20 to-amber-900/0 opacity-0 group-hover:opacity-100 transition duration-500 blur-md"></div>
+                            <div class="relative flex items-center bg-zinc-950 border border-zinc-800 group-hover:border-amber-500/30 transition-colors">
+                                <div class="pl-4 text-zinc-600"><i data-lucide="search" class="h-4 w-4"></i></div>
+                                <input type="text" id="search-input" placeholder="Search the collection..." value="${state.searchQuery}" class="w-full bg-transparent border-none text-white px-4 py-3 focus:outline-none placeholder-zinc-700 text-sm font-serif italic">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col md:flex-row gap-8 justify-between items-end mb-12 border-b border-zinc-900 pb-4">
+                        <div class="overflow-x-auto pb-2 w-full md:w-auto">
+                            <div class="flex gap-8 min-w-max">
+                                ${CATEGORIES.map(cat => `
+                                    <button class="category-tab text-sm uppercase tracking-widest transition-all duration-300 relative py-2 ${state.activeTab === cat.id ? 'text-amber-500' : 'text-zinc-600 hover:text-white'}" data-id="${cat.id}">
+                                        ${cat.label}
+                                        ${state.activeTab === cat.id ? '<span class="absolute bottom-0 left-0 w-full h-px bg-amber-500"></span>' : ''}
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="view-grid" class="p-2 transition-colors ${state.viewMode === 'grid' ? 'text-white' : 'text-zinc-700 hover:text-zinc-500'}"><i data-lucide="layout-grid" class="h-4 w-4"></i></button>
+                            <button id="view-list" class="p-2 transition-colors ${state.viewMode === 'list' ? 'text-white' : 'text-zinc-700 hover:text-zinc-500'}"><i data-lucide="list" class="h-4 w-4"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="mb-8 flex items-center justify-between text-xs uppercase tracking-widest text-zinc-600">
+                        <span>Displaying ${filtered.length} ${filtered.length === 1 ? 'Item' : 'Items'}</span>
+                    </div>
+
+                    ${filtered.length === 0 ? `
+                        <div class="text-center py-32 border border-zinc-900 bg-zinc-950/50">
+                            <div class="flex justify-center mb-4"><i data-lucide="shopping-bag" class="h-8 w-8 text-zinc-800"></i></div>
+                            <h3 class="text-xl font-serif text-white mb-2">Collection Empty</h3>
+                            <p class="text-zinc-600 text-sm">We could not find items matching your criteria.</p>
+                        </div>
+                    ` : `
+                        <div class="${state.viewMode === 'grid' ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8' : 'flex flex-col gap-4'}">
+                            ${filtered.map((file, idx) => renderFileCard(file, idx)).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function renderFileCard(file, idx) {
+            const catLabel = CATEGORIES.find(c => c.id === file.category)?.label || 'Item';
+            const _isNew = isNew(file.createdAt);
+            const _isHot = (file.downloads || 0) > 50;
+
+            if (state.viewMode === 'list') {
+                return `
+                    <div class="group bg-zinc-900/40 border border-zinc-800 p-4 flex items-center gap-6 hover:border-amber-500/30 transition-all duration-300 hover:bg-zinc-900/80 animate-card" style="animation-delay: ${idx * 50}ms">
+                        <div class="h-16 w-16 flex-shrink-0 bg-black border border-zinc-800 overflow-hidden relative">
+                            <img src="${file.thumbnail || 'https://placehold.co/100x100?text=IMG'}" class="h-full w-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500">
+                        </div>
+                        <div class="flex-grow min-w-0">
+                            <div class="flex items-center gap-3 mb-1">
+                                <h3 class="text-white font-serif text-lg truncate group-hover:text-amber-400 transition-colors">${file.name}</h3>
+                                ${_isNew ? '<span class="text-[10px] font-bold text-amber-500 border border-amber-500/30 px-1.5 py-0.5 uppercase tracking-wide">New</span>' : ''}
+                            </div>
+                            <p class="text-zinc-500 text-xs uppercase tracking-widest">${catLabel} • ${file.downloads || 0} Acquisitions</p>
+                        </div>
+                        <button class="download-btn px-6 py-2 border border-zinc-700 text-zinc-300 hover:text-black hover:bg-amber-400 hover:border-amber-400 transition-all duration-300 text-xs uppercase tracking-widest" data-id="${file.id}" data-url="${file.url}">Acquire</button>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="group relative bg-black border border-zinc-800 hover:border-amber-500/40 transition-all duration-500 hover:-translate-y-1 flex flex-col h-full animate-card overflow-hidden" style="animation-delay: ${idx * 50}ms">
+                    <div class="aspect-[4/3] w-full bg-zinc-900 relative overflow-hidden">
+                        <img src="${file.thumbnail || 'https://placehold.co/600x400/18181b/6366f1?text=No+Preview'}" class="w-full h-full object-cover grayscale group-hover:grayscale-0 scale-100 group-hover:scale-110 transition-all duration-700 ease-in-out opacity-80 group-hover:opacity-100" onerror="this.src='https://placehold.co/600x400/18181b/6366f1?text=No+Preview'">
+                        <div class="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-80"></div>
+                        <div class="absolute top-3 left-3 flex flex-col gap-2">
+                            ${_isNew ? '<div class="bg-amber-500 text-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest shadow-lg">New Arrival</div>' : ''}
+                            ${_isHot ? '<div class="bg-white text-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest shadow-lg">Trending</div>' : ''}
+                        </div>
+                        <div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/40 backdrop-blur-[2px]">
+                            <button class="download-btn h-12 w-12 bg-amber-500 rounded-full flex items-center justify-center text-black hover:scale-110 transition-transform shadow-[0_0_20px_rgba(212,175,55,0.4)]" data-id="${file.id}" data-url="${file.url}">
+                                <i data-lucide="download" class="h-5 w-5"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="p-5 flex flex-col flex-grow bg-black relative">
+                        <div class="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-amber-900/50 to-transparent"></div>
+                        <div class="mb-3">
+                            <span class="text-[10px] text-amber-500/80 uppercase tracking-widest mb-1 block">${catLabel}</span>
+                            <h3 class="text-xl font-serif text-white group-hover:text-amber-400 transition-colors leading-tight">${file.name}</h3>
+                        </div>
+                        <p class="text-zinc-500 text-sm line-clamp-2 mb-6 flex-grow font-light">${file.description || "Exclusive digital asset available for immediate acquisition."}</p>
+                        <div class="pt-4 border-t border-zinc-900 flex items-center justify-between text-xs text-zinc-600 font-mono">
+                            <span>ID: ${file.id.slice(0, 4)}</span>
+                            <span class="flex items-center gap-1 text-zinc-500">${file.downloads || 0} ACQUIRED</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAdmin() {
+            const totalDL = state.files.reduce((a, b) => a + (b.downloads || 0), 0);
+            const activeFiles = state.files.length;
+            const topFiles = [...state.files].sort((a, b) => (b.downloads || 0) - (a.downloads || 0)).slice(0, 5);
+            const maxVal = Math.max(...topFiles.map(f => f.downloads || 0), 1);
+            
+            return `
+                <div class="max-w-7xl mx-auto px-4 py-12 sm:px-6 lg:px-8">
+                    <div class="flex items-center justify-between mb-8 border-b border-amber-900/30 pb-6">
+                        <div>
+                            <h1 class="text-3xl font-serif text-white mb-2">Concierge Dashboard</h1>
+                            <p class="text-amber-500/60 text-sm uppercase tracking-widest">Analytics & Inventory</p>
+                        </div>
+                        <button id="add-file-btn" class="bg-amber-600 hover:bg-amber-500 text-black px-6 py-3 text-sm font-bold uppercase tracking-widest transition-colors flex items-center gap-2">
+                            <i data-lucide="plus" class="h-4 w-4"></i> Add Item
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                        ${renderStatCard('users', state.totalVisits, 'Total Visitors')}
+                        ${renderStatCard('download', totalDL, 'Total Downloads')}
+                        ${renderStatCard('activity', activeFiles, 'Active Assets')}
+                    </div>
+
+                    <div class="bg-zinc-900/30 border border-zinc-800 p-8 mb-12">
+                        <h2 class="text-xl font-serif text-white mb-6 flex items-center gap-3"><i data-lucide="bar-chart" class="h-5 w-5 text-amber-500"></i> Top Performing Assets</h2>
+                        <div class="bg-black/40 border border-zinc-800/50 p-4 rounded-lg h-64 flex items-end justify-between gap-2">
+                            ${topFiles.length === 0 ? '<div class="w-full text-center text-zinc-500 self-center">No Data</div>' : topFiles.map(f => {
+                                const h = ((f.downloads || 0) / maxVal) * 100;
+                                return `
+                                    <div class="flex flex-col items-center justify-end w-full group h-full">
+                                        <div class="text-xs text-amber-500 mb-2 opacity-0 group-hover:opacity-100 transition-opacity font-bold">${f.downloads}</div>
+                                        <div class="w-full bg-zinc-800 hover:bg-gradient-to-t hover:from-amber-600 hover:to-amber-400 transition-all duration-700 rounded-t-sm relative graph-bar border-t border-x border-zinc-700 group-hover:border-amber-300" style="height: ${Math.max(h, 2)}%"></div>
+                                        <div class="mt-2 text-[10px] text-zinc-500 uppercase tracking-wider truncate w-16 text-center group-hover:text-white transition-colors">${f.name.split(' ')[0]}</div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+
+                    <div class="bg-zinc-900/30 border border-zinc-800 p-8 mb-12">
+                        <h2 class="text-xl font-serif text-white mb-6 flex items-center gap-3"><i data-lucide="settings" class="h-5 w-5 text-amber-500"></i> Global Configurations</h2>
+                        <form id="settings-form" class="flex flex-col sm:flex-row gap-6 items-end">
+                            <div class="flex-grow w-full">
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">VIP Access URL</label>
+                                <input type="url" id="premium-url-input" value="${state.premiumUrl}" placeholder="https://..." class="w-full bg-black border border-zinc-800 focus:border-amber-500/50 text-white px-4 py-3 focus:outline-none transition-all font-mono text-sm">
+                            </div>
+                            <button type="submit" class="bg-zinc-800 hover:bg-zinc-700 text-white px-8 py-3 text-xs uppercase tracking-widest font-bold transition-colors border border-zinc-700 flex items-center gap-2"><i data-lucide="save" class="h-4 w-4"></i> Save</button>
+                        </form>
+                    </div>
+
+                    <div class="border border-zinc-800 bg-black">
+                        <div class="grid grid-cols-12 gap-4 p-4 border-b border-zinc-800 bg-zinc-900/50 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">
+                            <div class="col-span-6 sm:col-span-5">Item</div>
+                            <div class="col-span-4 sm:col-span-5">Analytics</div>
+                            <div class="col-span-2 text-right">Actions</div>
+                        </div>
+                        <div class="divide-y divide-zinc-800">
+                             ${state.files.map(f => `
+                                <div class="grid grid-cols-12 gap-4 p-4 items-center hover:bg-zinc-900/30 transition-colors">
+                                    <div class="col-span-6 sm:col-span-5 flex items-center gap-4">
+                                        <div class="h-12 w-12 bg-zinc-900 border border-zinc-800 flex-shrink-0">
+                                            <img src="${f.thumbnail || 'https://placehold.co/100x100?text=IMG'}" class="h-full w-full object-cover grayscale">
+                                        </div>
+                                        <div class="min-w-0">
+                                            <span class="text-sm font-serif text-white truncate block">${f.name}</span>
+                                            <span class="text-[10px] uppercase tracking-widest text-amber-600">${CATEGORIES.find(c => c.id === f.category)?.label}</span>
+                                        </div>
+                                    </div>
+                                    <div class="col-span-4 sm:col-span-5 flex items-center gap-4 text-xs text-zinc-500 font-mono">
+                                        <span class="flex items-center gap-2"><i data-lucide="download" class="h-3 w-3"></i> ${f.downloads || 0}</span>
+                                    </div>
+                                    <div class="col-span-2 flex justify-end">
+                                        <button class="delete-btn p-2 text-zinc-600 hover:text-red-400 transition-colors" data-id="${f.id}"><i data-lucide="trash-2" class="h-4 w-4"></i></button>
+                                    </div>
+                                </div>
+                             `).join('')}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Add Modal -->
+                <div id="add-modal" class="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4 hidden">
+                    <div class="bg-zinc-950 border border-amber-900/30 w-full max-w-lg shadow-[0_0_50px_rgba(0,0,0,0.8)] animate-card">
+                        <div class="px-8 py-6 border-b border-zinc-900 flex items-center justify-between">
+                            <h2 class="text-xl font-serif text-white">Curate New Item</h2>
+                            <button id="close-modal" class="text-zinc-500 hover:text-white transition-colors"><i data-lucide="x" class="h-5 w-5"></i></button>
+                        </div>
+                        <form id="add-form" class="p-8 space-y-6 max-h-[80vh] overflow-y-auto">
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Category</label>
+                                <select id="add-category" class="w-full bg-black border border-zinc-800 text-white px-4 py-3 focus:border-amber-500/50 focus:outline-none appearance-none">
+                                    ${CATEGORIES.filter(c => c.id !== 'all').map(c => `<option value="${c.id}">${c.label}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Item Name</label>
+                                <input type="text" id="add-name" required class="w-full bg-black border border-zinc-800 text-white px-4 py-3 focus:border-amber-500/50 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Download Source</label>
+                                <input type="url" id="add-url" required class="w-full bg-black border border-zinc-800 text-white px-4 py-3 focus:border-amber-500/50 focus:outline-none font-mono">
+                            </div>
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Visual Asset</label>
+                                <input type="file" id="add-file" accept="image/*" class="w-full bg-black border border-zinc-800 text-white px-4 py-3">
+                                <input type="hidden" id="add-thumb-base64">
+                            </div>
+                            <div>
+                                <label class="block text-xs uppercase tracking-widest text-zinc-500 mb-2">Description</label>
+                                <textarea id="add-desc" rows="3" class="w-full bg-black border border-zinc-800 text-white px-4 py-3 focus:border-amber-500/50 focus:outline-none resize-none"></textarea>
+                            </div>
+                            <div class="pt-4 flex justify-end gap-4">
+                                <button type="button" id="cancel-add" class="px-6 py-3 text-zinc-500 hover:text-white transition-colors text-xs uppercase tracking-widest">Discard</button>
+                                <button type="submit" class="bg-amber-600 hover:bg-amber-500 text-black px-8 py-3 text-xs font-bold uppercase tracking-widest transition-colors">Publish</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderStatCard(icon, val, label) {
+            return `
+                <div class="bg-zinc-900/50 border border-zinc-800 p-6 flex flex-col items-center justify-center relative overflow-hidden group">
+                    <div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity"><i data-lucide="${icon}" class="h-16 w-16 text-amber-500"></i></div>
+                    <span class="text-4xl font-serif text-white font-bold mb-1">${val}</span>
+                    <span class="text-xs uppercase tracking-widest text-zinc-500">${label}</span>
+                </div>
+            `;
+        }
+
+        function renderFooter() {
+            return `
+                <footer class="bg-black border-t border-zinc-900 mt-auto py-12">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col items-center gap-6">
+                        <div class="text-2xl font-serif font-bold text-zinc-800 tracking-tight">FLEXXER<span class="text-amber-900">.</span></div>
+                        <p class="text-zinc-600 text-[10px] uppercase tracking-widest">© 2026 The Flexxer Store. Exclusive Digital Rights Reserved.</p>
+                        <button id="footer-login" class="text-zinc-800 hover:text-amber-900 text-[10px] uppercase tracking-widest transition-colors mt-8">Concierge Login</button>
+                    </div>
+                </footer>
+            `;
+        }
+
+        // --- Event Listeners ---
+
+        function attachEventListeners() {
+            // Navigation
+            document.querySelectorAll('#nav-home, #back-home').forEach(el => el.addEventListener('click', () => { playSound('click'); state.view = 'home'; render(); }));
+            document.querySelectorAll('#nav-login, #footer-login').forEach(el => el.addEventListener('click', () => { playSound('click'); state.view = 'login'; render(); }));
+            document.getElementById('nav-dashboard')?.addEventListener('click', () => { playSound('click'); state.view = 'admin'; render(); });
+            document.getElementById('nav-logout')?.addEventListener('click', () => { playSound('click'); state.isAdmin = false; localStorage.removeItem('flexxer_admin'); state.view = 'home'; render(); });
+            
+            document.getElementById('enter-btn')?.addEventListener('click', () => {
+                playSound('enter');
+                const overlay = document.getElementById('overlay');
+                overlay.classList.add('opacity-0', 'scale-105', 'pointer-events-none');
+                setTimeout(() => { state.view = 'home'; render(); }, 1000);
+            });
+
+            document.getElementById('premium-link')?.addEventListener('click', (e) => {
+                playSound('click');
+                if (!state.premiumUrl) { e.preventDefault(); alert("The VIP Collection is currently being curated."); }
+            });
+
+            document.getElementById('mute-toggle')?.addEventListener('click', () => {
+                state.isMuted = !state.isMuted;
+                render(); 
+            });
+
+            // Login
+            document.getElementById('login-form')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                playSound('click');
+                const u = document.getElementById('username').value;
+                const p = document.getElementById('password').value;
+                if (u === 'loksinghchauhan5@gmail.com' && p === 'Deepak7822') {
+                    state.isAdmin = true;
+                    localStorage.setItem('flexxer_admin', 'true');
+                    state.view = 'admin';
+                    playSound('success');
+                    refreshData(); // Ensure admin sees latest data
+                    render();
+                } else {
+                    alert('Access Denied');
+                }
+            });
+
+            // Home
+            if (state.view === 'home') {
+                document.getElementById('search-input')?.addEventListener('input', (e) => { state.searchQuery = e.target.value; render(); });
+                document.querySelectorAll('.category-tab').forEach(el => el.addEventListener('click', (e) => { playSound('tab'); state.activeTab = e.currentTarget.dataset.id; render(); }));
+                document.getElementById('view-grid')?.addEventListener('click', () => { playSound('click'); state.viewMode = 'grid'; render(); });
+                document.getElementById('view-list')?.addEventListener('click', () => { playSound('click'); state.viewMode = 'list'; render(); });
+                
+                document.querySelectorAll('.download-btn').forEach(btn => btn.addEventListener('click', (e) => {
+                    playSound('click');
+                    const { url, id } = e.currentTarget.dataset;
+                    if(url) window.open(url, '_blank');
+                    if(id) api.incrementDownload(id);
+                    refreshData();
+                }));
+            }
+
+            // Admin
+            if (state.view === 'admin') {
+                document.getElementById('add-file-btn')?.addEventListener('click', () => { playSound('click'); document.getElementById('add-modal').classList.remove('hidden'); });
+                document.querySelectorAll('#close-modal, #cancel-add').forEach(el => el.addEventListener('click', () => { document.getElementById('add-modal').classList.add('hidden'); }));
+
+                document.getElementById('add-file')?.addEventListener('change', async (e) => {
+                    const file = e.target.files[0];
+                    if(file) {
+                         if (file.size > 5 * 1024 * 1024) return alert("Too large");
+                         const base64 = await processImage(file);
+                         document.getElementById('add-thumb-base64').value = base64;
+                    }
+                });
+
+                document.getElementById('add-form')?.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    playSound('click');
+                    const data = {
+                        category: document.getElementById('add-category').value,
+                        name: document.getElementById('add-name').value,
+                        url: document.getElementById('add-url').value,
+                        thumbnail: document.getElementById('add-thumb-base64').value,
+                        description: document.getElementById('add-desc').value,
+                    };
+                    api.addFile(data);
+                    playSound('success');
+                    document.getElementById('add-modal').classList.add('hidden');
+                    refreshData();
+                    render();
+                });
+
+                document.getElementById('settings-form')?.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    playSound('click');
+                    const url = document.getElementById('premium-url-input').value;
+                    api.saveSettings({ premiumUrl: url });
+                    refreshData();
+                    alert("Saved");
+                });
+
+                document.querySelectorAll('.delete-btn').forEach(btn => btn.addEventListener('click', (e) => {
+                    playSound('click');
+                    if(confirm("Remove item?")) {
+                        api.deleteFile(e.currentTarget.dataset.id);
+                        refreshData();
+                        render();
+                    }
+                }));
+            }
+        }
+
+        // Start
+        init();
+    </script>
+</body>
+</html>
